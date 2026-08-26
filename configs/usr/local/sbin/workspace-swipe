@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""3-finger left/right touchpad swipe -> i3 workspace next/prev.
+
+Wraps `libinput debug-events` (needs no special permissions when run
+inside the graphical session — logind grants the seat's device ACLs to
+processes in that session, unlike e.g. a plain SSH shell) and watches
+for 3-finger GESTURE_SWIPE_BEGIN/UPDATE/END blocks, summing the
+horizontal delta across all UPDATE events in the gesture. If the total
+exceeds SWIPE_THRESHOLD by the time the gesture ends, switches
+workspace: swipe left (finger moves left, dx < 0) -> next workspace,
+swipe right (dx > 0) -> previous workspace — matches the usual
+"content follows the finger" 3-finger workspace-switch convention
+(GNOME, macOS).
+"""
+
+import re
+import subprocess
+import sys
+
+SWIPE_THRESHOLD = 50.0
+DELTA_RE = re.compile(r"(-?\d+\.\d+)/(-?\d+\.\d+)")
+
+
+def main():
+    proc = subprocess.Popen(
+        ["libinput", "debug-events"], stdout=subprocess.PIPE, text=True
+    )
+    fingers = 0
+    dx_total = 0.0
+
+    for line in proc.stdout:
+        if "GESTURE_SWIPE_BEGIN" in line:
+            fingers = int(line.split()[-1])
+            dx_total = 0.0
+        elif "GESTURE_SWIPE_UPDATE" in line and fingers == 3:
+            m = DELTA_RE.search(line)
+            if m:
+                dx_total += float(m.group(1))
+        elif "GESTURE_SWIPE_END" in line and fingers == 3:
+            if dx_total <= -SWIPE_THRESHOLD:
+                subprocess.run(["i3-msg", "workspace", "next"])
+            elif dx_total >= SWIPE_THRESHOLD:
+                subprocess.run(["i3-msg", "workspace", "prev"])
+            fingers = 0
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

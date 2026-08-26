@@ -10,7 +10,11 @@ font pango:monospace 10
 exec --no-startup-id dex --autostart --environment i3
 
 exec --no-startup-id xss-lock --transfer-sleep-lock -- xscreensaver-command -lock
-bindsym $mod+l exec "xscreensaver-command -lock"
+
+# -u: no unlock indicator (don't reveal password-typing progress),
+# -i: background is the same wallpaper as the desktop (PNG only, see
+# background.png next to background.jpg in this same directory).
+bindsym $mod+l exec --no-startup-id "i3lock -n -u -i /etc/i3/background.png"
 
 exec --no-startup-id nm-applet
 
@@ -145,6 +149,12 @@ bindsym $mod+r mode "resize"
 # for a password and just fails silently (needed e.g. for Throne's Tun Mode,
 # which chown/chmod-u+s's its own helper via pkexec on first use).
 exec --no-startup-id lxpolkit
+
+# 3-finger left/right touchpad swipe -> switch workspace. Runs as the
+# logged-in user inside this session (not e.g. over ssh) specifically
+# because `libinput debug-events` needs the seat's device ACLs, which
+# logind only grants within a real graphical session.
+exec --no-startup-id /usr/local/sbin/workspace-swipe
 
 # background
 exec --no-startup-id feh --bg-fill -z /etc/i3/background.jpg
