@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Lid close -> lock now, suspend after a delay.
+
+The physical Lid Switch on this hardware also gets bumped by hand during
+a 360-degree fold into tablet mode (same root cause already documented
+in TODO-BUGS.md for why HandleLidSwitch=ignore is set in logind.conf —
+see chuwi-tablet-control/angle-sensor for the tablet-mode side of this).
+So a bare SW_LID close event is NOT trusted immediately: this only acts
+once the lid has stayed reported-closed for DEBOUNCE_SECONDS straight.
+A quick accidental bump releases before that and is ignored; an actual
+lid close stays closed and triggers lock immediately, then suspend
+SUSPEND_DELAY_SECONDS later (cancelled if the lid reopens first).
+"""
+
+import subprocess
+import sys
+import threading
+
+LID_DEVICE = "/dev/input/event2"
+DEBOUNCE_SECONDS = 3.0
+SUSPEND_DELAY_SECONDS = 30.0
+
+state_lock = threading.Lock()
+lock_timer = None
+suspend_timer = None
+
+
+def do_lock_and_schedule_suspend():
+    global suspend_timer
+    subprocess.Popen(
+        ["i3lock", "-n", "-u", "-i", "/etc/i3/background.png"]
+    )
+    with state_lock:
+        suspend_timer = threading.Timer(SUSPEND_DELAY_SECONDS, do_suspend)
+        suspend_timer.start()
+
+
+def do_suspend():
+    subprocess.run(["systemctl", "suspend"])
+
+
+def on_lid_closed():
+    global lock_timer
+    with state_lock:
+        if lock_timer is None:
+            lock_timer = threading.Timer(
+                DEBOUNCE_SECONDS, do_lock_and_schedule_suspend
+            )
+            lock_timer.start()
+
+
+def on_lid_opened():
+    global lock_timer, suspend_timer
+    with state_lock:
+        if lock_timer is not None:
+            lock_timer.cancel()
+            lock_timer = None
+        if suspend_timer is not None:
+            suspend_timer.cancel()
+            suspend_timer = None
+
+
+def main():
+    proc = subprocess.Popen(
+        ["evtest", LID_DEVICE], stdout=subprocess.PIPE, text=True
+    )
+    for line in proc.stdout:
+        if "SW_LID" not in line or "value" not in line:
+            continue
+        if line.rstrip().endswith("value 1"):
+            on_lid_closed()
+        elif line.rstrip().endswith("value 0"):
+            on_lid_opened()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

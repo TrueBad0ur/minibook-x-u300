@@ -156,6 +156,12 @@ exec --no-startup-id lxpolkit
 # logind only grants within a real graphical session.
 exec --no-startup-id /usr/local/sbin/workspace-swipe
 
+# Lid close -> lock now, suspend after a delay (see lid-lock-suspend for
+# why this isn't just HandleLidSwitch=suspend in logind.conf — the
+# physical switch also gets bumped by hand while folding into tablet
+# mode, same landmine as the lid/power-button suspend fix below).
+exec --no-startup-id /usr/local/sbin/lid-lock-suspend
+
 # background
 exec --no-startup-id feh --bg-fill -z /etc/i3/background.jpg
 
