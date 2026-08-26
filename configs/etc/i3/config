@@ -1,0 +1,201 @@
+# i3 config for Chuwi MiniBook X (U300) — adapted from
+# https://github.com/TrueBad0ur/nixosconfig/tree/main/thinkpadx200s_config
+# (thinkpadx200s_config/i3.conf), stripped of ThinkPad-specific bits
+# (trackpoint, tp_smapi backlight path).
+
+set $mod Mod1
+
+font pango:monospace 10
+
+exec --no-startup-id dex --autostart --environment i3
+
+exec --no-startup-id xss-lock --transfer-sleep-lock -- xscreensaver-command -lock
+bindsym $mod+l exec "xscreensaver-command -lock"
+
+exec --no-startup-id nm-applet
+
+default_border pixel 0
+default_floating_border pixel 0
+
+set $refresh_i3status killall -SIGUSR1 i3status
+bindsym XF86AudioRaiseVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10% && $refresh_i3status
+bindsym XF86AudioLowerVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ -10% && $refresh_i3status
+bindsym XF86AudioMute exec --no-startup-id pactl set-sink-mute @DEFAULT_SINK@ toggle && $refresh_i3status
+bindsym XF86AudioNext exec --no-startup-id playerctl next
+bindsym XF86AudioPrev exec --no-startup-id playerctl previous
+bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
+bindsym XF86AudioPause exec --no-startup-id playerctl play-pause
+
+# On this keyboard's EC, the F1-F12 row sends *raw* F-keys when pressed
+# bare and only sends the printed icon function when held with Fn —
+# backwards from what's wanted (function by default, no Fn needed). Bind
+# the bare F-keysyms straight to the same actions instead of trying to
+# remap scancodes in the kernel/udev layer. IMPORTANT: exec here runs as
+# the logged-in user, whose $PATH does NOT include /usr/local/sbin (only
+# root's does) — scripts living there must be called by absolute path or
+# they silently no-op. Confirmed via evtest/acpi_listen: F2/F3/F4 =
+# mute/vol-/vol+ (XF86Audio* keysyms with Fn); F6/F7 = brightness down/up
+# (ACPI video/brightness{down,up} events with Fn, wired to brightness-step
+# via /etc/acpi/events/); F8/F9 = media prev/next (KEY_PREVIOUSSONG/
+# KEY_NEXTSONG with Fn).
+#
+# F5 = keyboard backlight toggle — NOT screen brightness (bl_power is a
+# no-op on this DSI panel, and it's the wrong device class anyway: there's
+# no /sys/class/leds/*kbd_backlight* on this hardware). Fn+F5 is handled
+# entirely inside the EC with zero OS-visible trace (no evdev key, no ACPI
+# event), so there's currently no known hook for a bare-F5 binding — see
+# TODO-BUGS.md.
+bindsym F2 exec --no-startup-id pactl set-sink-mute @DEFAULT_SINK@ toggle && $refresh_i3status
+bindsym F3 exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ -10% && $refresh_i3status
+bindsym F4 exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10% && $refresh_i3status
+bindsym F6 exec --no-startup-id /usr/local/sbin/brightness-step -10
+bindsym F7 exec --no-startup-id /usr/local/sbin/brightness-step +10
+bindsym F8 exec --no-startup-id playerctl previous
+bindsym F9 exec --no-startup-id playerctl next
+
+floating_modifier $mod
+tiling_drag modifier titlebar
+
+bindsym $mod+Return exec i3-sensible-terminal
+bindsym $mod+Shift+q kill
+bindcode $mod+40 exec --no-startup-id "rofi -modi combi,run -show drun"
+
+bindsym $mod+j focus left
+bindsym $mod+k focus down
+bindsym $mod+semicolon focus right
+bindsym $mod+Left focus left
+bindsym $mod+Down focus down
+bindsym $mod+Up focus up
+bindsym $mod+Right focus right
+
+bindsym $mod+Shift+j move left
+bindsym $mod+Shift+k move down
+bindsym $mod+Shift+l move up
+bindsym $mod+Shift+semicolon move right
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Down move down
+bindsym $mod+Shift+Up move up
+bindsym $mod+Shift+Right move right
+
+bindsym $mod+h split h
+bindsym $mod+v split v
+bindsym $mod+f fullscreen toggle
+
+bindsym $mod+s layout stacking
+bindsym $mod+w layout tabbed
+bindsym $mod+e layout toggle split
+
+bindsym $mod+Shift+space floating toggle
+bindsym $mod+space focus mode_toggle
+bindsym $mod+a focus parent
+
+set $ws1 "1"
+set $ws2 "2"
+set $ws3 "3"
+set $ws4 "4"
+set $ws5 "5"
+set $ws6 "6"
+set $ws7 "7"
+set $ws8 "8"
+set $ws9 "9"
+set $ws10 "10"
+
+bindsym $mod+1 workspace number $ws1
+bindsym $mod+2 workspace number $ws2
+bindsym $mod+3 workspace number $ws3
+bindsym $mod+4 workspace number $ws4
+bindsym $mod+5 workspace number $ws5
+bindsym $mod+6 workspace number $ws6
+bindsym $mod+7 workspace number $ws7
+bindsym $mod+8 workspace number $ws8
+bindsym $mod+9 workspace number $ws9
+bindsym $mod+0 workspace number $ws10
+
+bindsym $mod+Shift+1 move container to workspace number $ws1
+bindsym $mod+Shift+2 move container to workspace number $ws2
+bindsym $mod+Shift+3 move container to workspace number $ws3
+bindsym $mod+Shift+4 move container to workspace number $ws4
+bindsym $mod+Shift+5 move container to workspace number $ws5
+bindsym $mod+Shift+6 move container to workspace number $ws6
+bindsym $mod+Shift+7 move container to workspace number $ws7
+bindsym $mod+Shift+8 move container to workspace number $ws8
+bindsym $mod+Shift+9 move container to workspace number $ws9
+bindsym $mod+Shift+0 move container to workspace number $ws10
+
+bindsym $mod+Shift+c reload
+bindsym $mod+Shift+r restart
+bindsym $mod+Shift+e exec "i3-nagbar -t warning -m 'You pressed the exit shortcut. Do you really want to exit i3? This will end your X session.' -B 'Yes, exit i3' 'i3-msg exit'"
+
+mode "resize" {
+        bindsym j resize shrink width 10 px or 10 ppt
+        bindsym k resize grow height 10 px or 10 ppt
+        bindsym l resize shrink height 10 px or 10 ppt
+        bindsym semicolon resize grow width 10 px or 10 ppt
+        bindsym Right resize shrink width 10 px or 10 ppt
+        bindsym Up resize grow height 10 px or 10 ppt
+        bindsym Down resize shrink height 10 px or 10 ppt
+        bindsym Left resize grow width 10 px or 10 ppt
+        bindsym Return mode "default"
+        bindsym Escape mode "default"
+        bindsym $mod+r mode "default"
+}
+bindsym $mod+r mode "resize"
+
+# PolicyKit authentication agent — without one, pkexec has nowhere to prompt
+# for a password and just fails silently (needed e.g. for Throne's Tun Mode,
+# which chown/chmod-u+s's its own helper via pkexec on first use).
+exec --no-startup-id lxpolkit
+
+# background
+exec --no-startup-id feh --bg-fill -z /etc/i3/background.jpg
+
+# screen rotation to match physical panel mounting (see chuwi-tablet-mode/
+# in the repo root for why DSI-1 needs this) — re-applied on every i3
+# (re)start since xrandr state doesn't survive VT/session changes reliably
+exec --no-startup-id xrandr --output DSI-1 --rotate right
+
+# X11 does not auto-adjust touch input calibration when the output is
+# rotated via xrandr (unlike Wayland) — touch would land in the wrong
+# spot without this. Matrix matches --rotate right above; if the rotate
+# direction ever changes, this must change too (see chuwi-tablet-mode/README.md).
+exec --no-startup-id xinput set-prop "NYM 869B-E112" "Coordinate Transformation Matrix" 0 1 0 -1 0 1 0 0 1
+
+# us/ru layout, CapsLock switches between them (matches the NixOS config
+# this setup is based on: xkb.layout="us,ru", xkb.options="grp:caps_switch").
+# Also set system-wide in /etc/default/keyboard for the console/greeter —
+# this exec is redundant belt-and-suspenders for the X session itself.
+exec --no-startup-id setxkbmap -layout us,ru -option grp:caps_switch
+
+bar {
+        status_command i3status --config /etc/i3/i3status.conf
+        tray_output             primary
+        separator_symbol        "|"
+        workspace_buttons       yes
+        strip_workspace_numbers yes
+        position                top
+
+    colors {
+            background  #212121
+            statusline  #DDDDDD
+            separator   #777777
+            focused_workspace   #777777 #2e004d #FFFFFF
+            active_workspace    #212121 #212121 #FFFFFF
+            inactive_workspace  #212121 #212121 #86888C
+            urgent_workspace    #2F343A #e65c00 #FFFFFF
+    }
+}
+
+# Named workspaces like "1:Alacritty" here would NOT be the same target
+# as plain "1" for `workspace number $ws1` (mod+1) unless the number
+# prefix matches exactly what mod+1 resolves to — simplest to just use
+# $ws1/$ws2/$ws3 directly so assign and the mod+N bindings always agree.
+assign [class="^Alacritty$"] $ws1
+assign [class="^firefox-esr$"] $ws2
+assign [class="^TelegramDesktop$"] $ws3
+
+# Auto-launch on session start. assign (above) places each window on its
+# workspace regardless of which workspace happens to be focused when it
+# actually opens, so exec order/timing here doesn't matter.
+exec --no-startup-id alacritty
+exec --no-startup-id firefox-esr
+exec --no-startup-id flatpak run org.telegram.desktop

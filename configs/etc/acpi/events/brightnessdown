@@ -1,0 +1,2 @@
+event=video/brightnessdown BRTDN
+action=/usr/local/sbin/brightness-step -10

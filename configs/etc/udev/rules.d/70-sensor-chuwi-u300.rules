@@ -1,0 +1,13 @@
+SUBSYSTEM=="i2c", KERNEL=="i2c-4", RUN+="/bin/sh -c 'test -e /sys/bus/i2c/devices/4-0015 || echo mxc4005 0x15 > /sys/bus/i2c/devices/i2c-4/new_device'"
+
+SUBSYSTEM=="iio", KERNEL=="iio*", SUBSYSTEMS=="i2c", \
+        DEVPATH=="*/i2c-2/i2c-MDA6655:00/iio:device0", \
+        ENV{ACCEL_LOCATION}="display", \
+        ENV{ACCEL_MOUNT_MATRIX}="0,1,0;-1,0,0;0,0,1", \
+        ENV{SYSTEMD_WANTS}="angle-sensor.service"
+
+SUBSYSTEM=="iio", KERNEL=="iio*", SUBSYSTEMS=="i2c", \
+        DEVPATH=="*/i2c-4/4-0015/iio:device1", \
+        ENV{ACCEL_LOCATION}="base", \
+        ENV{ACCEL_MOUNT_MATRIX}="1,0,0;0,1,0;0,0,1", \
+        ENV{SYSTEMD_WANTS}="angle-sensor.service"

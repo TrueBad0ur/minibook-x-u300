@@ -1,0 +1,1 @@
+SUBSYSTEM=="acpi", KERNEL=="MDA6655:00", RUN+="/bin/chmod 666 /sys/bus/acpi/devices/MDA6655:00/chuwi_ltsm_hack"

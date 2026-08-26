@@ -1,0 +1,23 @@
+#!/bin/sh
+# Adjust screen backlight brightness by a percentage step.
+# Usage: brightness-step +10   |   brightness-step -10
+#
+# The Fn+F6/F7 keys on this keyboard fire ACPI "video/brightnessdown"
+# and "video/brightnessup" events (see /etc/acpi/events/), but nothing
+# in Debian applies them to /sys/class/backlight on its own — this
+# script is what acpid (Fn+F6/F7) and the bare F6/F7 i3 bindings both
+# call to actually change the brightness.
+
+set -eu
+
+BACKLIGHT=/sys/class/backlight/intel_backlight
+MAX=$(cat "$BACKLIGHT/max_brightness")
+CUR=$(cat "$BACKLIGHT/brightness")
+STEP_PERCENT=${1:?usage: brightness-step +10 or -10}
+DELTA=$(( MAX * STEP_PERCENT / 100 ))
+
+NEW=$(( CUR + DELTA ))
+[ "$NEW" -lt 1 ] && NEW=1
+[ "$NEW" -gt "$MAX" ] && NEW=$MAX
+
+echo "$NEW" > "$BACKLIGHT/brightness"

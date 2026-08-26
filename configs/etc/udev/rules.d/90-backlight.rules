@@ -1,0 +1,5 @@
+# Let the "video" group (which the desktop user is a member of) write
+# brightness/power without root — needed for the bare F5/F6/F7 i3
+# bindings, which run as the logged-in user, not as root like the acpid
+# handler does.
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness /sys/class/backlight/%k/bl_power", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness /sys/class/backlight/%k/bl_power"

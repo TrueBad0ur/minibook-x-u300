@@ -1,0 +1,2 @@
+event=video/brightnessup BRTUP
+action=/usr/local/sbin/brightness-step +10

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tablet Mode Toggle
+Comment=Disable/enable keyboard and touchpad (Chuwi LTSM)
+Exec=/usr/local/bin/chuwi-tablet-toggle
+Icon=input-tablet
+Terminal=false
+Categories=Utility;

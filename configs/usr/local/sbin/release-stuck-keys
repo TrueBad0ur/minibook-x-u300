@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""
+Release any keyboard keys the kernel still thinks are held down.
+
+Why this exists: the Chuwi MiniBook X EC cuts keyboard matrix scanning the
+instant LTSM(1)/LTSM(0) is called (see chuwi-ltsm-hack / TODO-BUGS.md #2).
+If a key happens to be physically down at that exact moment, its release
+scancode never arrives — the kernel (and X11 on top of it) is left
+believing the key is still pressed, which on X11 means it auto-repeats
+forever until something sends a real release event for it.
+
+Queries EVIOCGKEY (the same ioctl `evtest`/`libinput debug-events` use) to
+find which keys the kernel currently considers down, then writes a
+synthetic release directly to the *same* device node (this is what
+`evemu-event ... --value 0` does under the hood, and is what actually
+clears X11's autorepeat state — routing the release through a separate
+synthetic /dev/uinput device, tried first, left X11 still repeating the
+key, presumably because XKB's per-device autorepeat tracking didn't
+consider it the same device as the one that reported the press).
+
+Usage: release-stuck-keys [/dev/input/eventN]  (default: autodetect the
+first device whose name contains "keyboard")
+"""
+import array
+import fcntl
+import glob
+import os
+import struct
+import sys
+
+EVIOCGKEY_LEN = 96  # ceil((KEY_MAX+1)/8), KEY_MAX=0x2ff
+IOC_READ = 2
+
+
+def _ioc(direction, ioc_type, nr, size):
+    return (direction << 30) | (size << 16) | (ord(ioc_type) << 8) | nr
+
+
+EVIOCGKEY = _ioc(IOC_READ, 'E', 0x18, EVIOCGKEY_LEN)
+EVIOCGNAME = _ioc(IOC_READ, 'E', 0x06, 256)
+
+
+def find_keyboard_device():
+    for path in sorted(glob.glob('/dev/input/event*')):
+        try:
+            fd = os.open(path, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            buf = array.array('B', [0]) * 256
+            fcntl.ioctl(fd, EVIOCGNAME, buf)
+            name = buf.tobytes().split(b'\x00', 1)[0].decode(errors='replace')
+            if 'keyboard' in name.lower():
+                return path
+        finally:
+            os.close(fd)
+    return None
+
+
+def held_keycodes(dev_path):
+    fd = os.open(dev_path, os.O_RDONLY)
+    try:
+        buf = array.array('B', [0]) * EVIOCGKEY_LEN
+        fcntl.ioctl(fd, EVIOCGKEY, buf)
+    finally:
+        os.close(fd)
+    held = []
+    for byte_i, byte in enumerate(buf):
+        if byte == 0:
+            continue
+        for bit in range(8):
+            if byte & (1 << bit):
+                held.append(byte_i * 8 + bit)
+    return held
+
+
+EV_KEY = 0x01
+EV_SYN = 0x00
+SYN_REPORT = 0
+
+
+def release_keys(dev_path, keycodes):
+    if not keycodes:
+        return
+    fd = os.open(dev_path, os.O_WRONLY)
+    try:
+        # struct input_event { struct timeval time; __u16 type, code; __s32 value; }
+        def write_event(ev_type, code, value):
+            os.write(fd, struct.pack('llHHi', 0, 0, ev_type, code, value))
+
+        for kc in keycodes:
+            write_event(EV_KEY, kc, 0)
+            write_event(EV_SYN, SYN_REPORT, 0)
+    finally:
+        os.close(fd)
+
+
+def main():
+    dev_path = sys.argv[1] if len(sys.argv) > 1 else find_keyboard_device()
+    if not dev_path:
+        print('release-stuck-keys: no keyboard input device found', file=sys.stderr)
+        return 1
+    keycodes = held_keycodes(dev_path)
+    if keycodes:
+        print(f'release-stuck-keys: releasing stuck keycodes {keycodes} on {dev_path}', file=sys.stderr)
+        release_keys(dev_path, keycodes)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

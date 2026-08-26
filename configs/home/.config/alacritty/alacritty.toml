@@ -1,0 +1,18 @@
+[terminal.shell]
+# Explicit, not relying on $SHELL — a graphical session started before
+# `chsh` ran keeps the old $SHELL baked into its environment (Alacritty
+# reads that, not /etc/passwd), so a fresh terminal in an old session
+# would otherwise still open bash even after chsh to zsh succeeded.
+program = "/usr/bin/zsh"
+
+[font]
+size = 11.0
+
+[font.normal]
+family = "MesloLGS NF"
+
+[font.bold]
+family = "MesloLGS NF"
+
+[font.italic]
+family = "MesloLGS NF"

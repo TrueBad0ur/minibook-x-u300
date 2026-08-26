@@ -1,0 +1,12 @@
+/* Hide the native horizontal tab bar — using Sidebery for tabs instead.
+ * display:none (not visibility:collapse) removes it from layout entirely,
+ * so nothing above #nav-bar needs a manual margin compensation. */
+#TabsToolbar {
+    display: none !important;
+}
+#titlebar {
+    display: none !important;
+}
+#main-window {
+    -moz-appearance: none !important;
+}
