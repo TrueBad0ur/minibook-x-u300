@@ -16,6 +16,8 @@ exec --no-startup-id xss-lock --transfer-sleep-lock -- xscreensaver-command -loc
 # background.png next to background.jpg in this same directory).
 bindsym $mod+l exec --no-startup-id "i3lock -n -u -i /etc/i3/background.png"
 
+bindsym Print exec --no-startup-id sh -c 'mkdir -p "$HOME/Pictures" && scrot -s "$HOME/Pictures/%Y-%m-%d-%H%M%S_scrot.png" -e "xclip -selection clipboard -t image/png -i \$f"'
+
 exec --no-startup-id nm-applet
 
 default_border pixel 0
