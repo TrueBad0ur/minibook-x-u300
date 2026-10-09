@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Telegram Desktop
+Comment=Official desktop client for Telegram
+Exec=/opt/Telegram/Telegram -- %u
+Icon=telegram
+Terminal=false
+Type=Application
+Categories=Network;InstantMessaging;
+StartupWMClass=TelegramDesktop
+MimeType=x-scheme-handler/tg;

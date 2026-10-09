@@ -202,5 +202,5 @@ assign [class="^Throne$"] $ws4
 # actually opens, so exec order/timing here doesn't matter.
 exec --no-startup-id alacritty
 exec --no-startup-id firefox-esr
-exec --no-startup-id flatpak run org.telegram.desktop
+exec --no-startup-id /opt/Telegram/Telegram
 exec --no-startup-id sh -c "PATH=/opt/Throne:/usr/sbin:/usr/bin:/sbin:/bin /opt/Throne/Throne -appdata"
