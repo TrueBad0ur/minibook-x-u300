@@ -23,10 +23,9 @@ exec --no-startup-id nm-applet
 default_border pixel 0
 default_floating_border pixel 0
 
-set $refresh_i3status killall -SIGUSR1 i3status
-bindsym XF86AudioRaiseVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10% && $refresh_i3status
-bindsym XF86AudioLowerVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ -10% && $refresh_i3status
-bindsym XF86AudioMute exec --no-startup-id pactl set-sink-mute @DEFAULT_SINK@ toggle && $refresh_i3status
+bindsym XF86AudioRaiseVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10%
+bindsym XF86AudioLowerVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ -10%
+bindsym XF86AudioMute exec --no-startup-id pactl set-sink-mute @DEFAULT_SINK@ toggle
 bindsym XF86AudioNext exec --no-startup-id playerctl next
 bindsym XF86AudioPrev exec --no-startup-id playerctl previous
 bindsym XF86AudioPlay exec --no-startup-id playerctl play-pause
@@ -51,9 +50,9 @@ bindsym XF86AudioPause exec --no-startup-id playerctl play-pause
 # entirely inside the EC with zero OS-visible trace (no evdev key, no ACPI
 # event), so there's currently no known hook for a bare-F5 binding — see
 # TODO-BUGS.md.
-bindsym F2 exec --no-startup-id pactl set-sink-mute @DEFAULT_SINK@ toggle && $refresh_i3status
-bindsym F3 exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ -10% && $refresh_i3status
-bindsym F4 exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10% && $refresh_i3status
+bindsym F2 exec --no-startup-id pactl set-sink-mute @DEFAULT_SINK@ toggle
+bindsym F3 exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ -10%
+bindsym F4 exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10%
 bindsym F6 exec --no-startup-id /usr/local/sbin/brightness-step -10
 bindsym F7 exec --no-startup-id /usr/local/sbin/brightness-step +10
 bindsym F8 exec --no-startup-id playerctl previous
@@ -184,24 +183,10 @@ exec --no-startup-id xinput set-prop "NYM 869B-E112" "Coordinate Transformation 
 # this exec is redundant belt-and-suspenders for the X session itself.
 exec --no-startup-id setxkbmap -layout us,ru -option grp:caps_switch
 
-bar {
-        status_command i3status --config /etc/i3/i3status.conf
-        tray_output             primary
-        separator_symbol        "|"
-        workspace_buttons       yes
-        strip_workspace_numbers yes
-        position                top
-
-    colors {
-            background  #212121
-            statusline  #DDDDDD
-            separator   #777777
-            focused_workspace   #777777 #2e004d #FFFFFF
-            active_workspace    #212121 #212121 #FFFFFF
-            inactive_workspace  #212121 #212121 #86888C
-            urgent_workspace    #2F343A #e65c00 #FFFFFF
-    }
-}
+# Polybar replaces i3bar/i3status — same info (see
+# ~/.config/polybar/config.ini), nicer rendering. Killing any stale
+# instance first means `i3-msg restart` doesn't pile up duplicate bars.
+exec_always --no-startup-id killall -q polybar; polybar main
 
 # Named workspaces like "1:Alacritty" here would NOT be the same target
 # as plain "1" for `workspace number $ws1` (mod+1) unless the number
@@ -210,6 +195,7 @@ bar {
 assign [class="^Alacritty$"] $ws1
 assign [class="^firefox-esr$"] $ws2
 assign [class="^TelegramDesktop$"] $ws3
+assign [class="^Throne$"] $ws4
 
 # Auto-launch on session start. assign (above) places each window on its
 # workspace regardless of which workspace happens to be focused when it
@@ -217,3 +203,4 @@ assign [class="^TelegramDesktop$"] $ws3
 exec --no-startup-id alacritty
 exec --no-startup-id firefox-esr
 exec --no-startup-id flatpak run org.telegram.desktop
+exec --no-startup-id sh -c "PATH=/opt/Throne:/usr/sbin:/usr/bin:/sbin:/bin /opt/Throne/Throne -appdata"
