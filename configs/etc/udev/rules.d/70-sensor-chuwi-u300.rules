@@ -1,13 +1,18 @@
-SUBSYSTEM=="i2c", KERNEL=="i2c-4", RUN+="/bin/sh -c 'test -e /sys/bus/i2c/devices/4-0015 || echo mxc4005 0x15 > /sys/bus/i2c/devices/i2c-4/new_device'"
+# Use the stable PCI/ACPI topology instead of i2c-N/iio:deviceN numbers:
+# base accelerometer is on the I2C controller at PCI 0000:00:15.3; display
+# lid sensor is the ACPI MDA6655 i2c client.
+SUBSYSTEM=="i2c", KERNEL=="i2c-[0-9]*", KERNELS=="0000:00:15.3", \
+        RUN+="/bin/sh -c 'ls /sys/bus/i2c/devices/*-0015 >/dev/null 2>&1 || echo mxc4005 0x15 > /sys%p/new_device'"
 
-SUBSYSTEM=="iio", KERNEL=="iio*", SUBSYSTEMS=="i2c", \
-        DEVPATH=="*/i2c-2/i2c-MDA6655:00/iio:device0", \
+# KERNELS/SUBSYSTEMS/DRIVERS must all match the same parent device.
+SUBSYSTEM=="iio", KERNEL=="iio:device*", SUBSYSTEMS=="i2c", \
+        KERNELS=="i2c-MDA6655:00", DRIVERS=="mxc4005", \
         ENV{ACCEL_LOCATION}="display", \
         ENV{ACCEL_MOUNT_MATRIX}="0,1,0;-1,0,0;0,0,1", \
         ENV{SYSTEMD_WANTS}="angle-sensor.service"
 
-SUBSYSTEM=="iio", KERNEL=="iio*", SUBSYSTEMS=="i2c", \
-        DEVPATH=="*/i2c-4/4-0015/iio:device1", \
+SUBSYSTEM=="iio", KERNEL=="iio:device*", SUBSYSTEMS=="i2c", \
+        KERNELS=="*-0015", DRIVERS=="mxc4005", \
         ENV{ACCEL_LOCATION}="base", \
         ENV{ACCEL_MOUNT_MATRIX}="1,0,0;0,1,0;0,0,1", \
         ENV{SYSTEMD_WANTS}="angle-sensor.service"

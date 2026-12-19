@@ -9,60 +9,161 @@ So a bare SW_LID close event is NOT trusted immediately: this only acts
 once the lid has stayed reported-closed for DEBOUNCE_SECONDS straight.
 A quick accidental bump releases before that and is ignored; an actual
 lid close stays closed and triggers lock immediately, then suspend
-SUSPEND_DELAY_SECONDS later (cancelled if the lid reopens first).
+SUSPEND_DELAY_SECONDS later (cancelled if the lid stays open for
+OPEN_DEBOUNCE_SECONDS).
+
+The EC lid switch is also not compliant with SW_LID (kernel logs
+"ACPI: button: The lid device is not compliant to SW_LID."): while the
+lid is physically closed it can emit a brief spurious SW_LID open/close
+flap.  An un-debounced open event used to cancel the pending suspend and
+leave the laptop locked but awake indefinitely, so open is debounced too.
 """
 
+import re
 import subprocess
 import sys
+import syslog
 import threading
 
-LID_DEVICE = "/dev/input/event2"
 DEBOUNCE_SECONDS = 3.0
+OPEN_DEBOUNCE_SECONDS = 2.0
 SUSPEND_DELAY_SECONDS = 30.0
+
+syslog.openlog("lid-lock-suspend", syslog.LOG_PID, syslog.LOG_DAEMON)
+
+
+def log(message):
+    syslog.syslog(syslog.LOG_INFO, message)
+
+
+def find_lid_device():
+    """/dev/input/eventN numbering isn't stable across kernel/driver
+    versions or boots (confirmed: event2 was the touchpad on this unit,
+    not the lid switch, silently breaking suspend-on-close entirely with
+    no error — evtest just listened to the wrong device forever). The
+    ACPI button's name is stable, so resolve the device file from
+    /proc/bus/input/devices by Name="Lid Switch" instead of a hardcoded
+    path.
+    """
+    devices = open("/proc/bus/input/devices").read()
+    for block in devices.split("\n\n"):
+        if 'Name="Lid Switch"' not in block:
+            continue
+        match = re.search(r"Handlers=\S*\bevent(\d+)", block)
+        if match:
+            return f"/dev/input/event{match.group(1)}"
+    raise RuntimeError("No input device named 'Lid Switch' found")
+
 
 state_lock = threading.Lock()
 lock_timer = None
 suspend_timer = None
+open_timer = None
+
+
+def _cancel(timer):
+    if timer is not None:
+        timer.cancel()
+    return None
 
 
 def do_lock_and_schedule_suspend():
-    global suspend_timer
-    subprocess.Popen(
-        ["i3lock", "-n", "-u", "-i", "/etc/i3/background.png"]
-    )
+    global lock_timer, suspend_timer
     with state_lock:
-        suspend_timer = threading.Timer(SUSPEND_DELAY_SECONDS, do_suspend)
-        suspend_timer.start()
+        lock_timer = None
+        already_locked = subprocess.run(
+            ["pgrep", "-x", "i3lock"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0
+        if not already_locked:
+            proc = subprocess.Popen(
+                ["i3lock", "-n", "-u", "-i", "/etc/i3/background.png"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            threading.Thread(target=proc.wait, daemon=True).start()
+            log(f"started i3lock pid={proc.pid}")
+        else:
+            log("screen already locked by i3lock; reusing it")
+        if suspend_timer is None:
+            suspend_timer = threading.Timer(SUSPEND_DELAY_SECONDS, do_suspend)
+            suspend_timer.start()
+            log(f"suspend scheduled in {SUSPEND_DELAY_SECONDS:.0f}s")
 
 
 def do_suspend():
-    subprocess.run(["systemctl", "suspend"])
+    global suspend_timer
+    with state_lock:
+        suspend_timer = None
+    log("suspending now")
+    result = subprocess.run(
+        ["systemctl", "suspend"], capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        log(
+            f"systemctl suspend failed rc={result.returncode}: "
+            f"{result.stderr.strip()}"
+        )
+    else:
+        log("systemctl suspend returned")
 
 
 def on_lid_closed():
-    global lock_timer
+    global lock_timer, open_timer
     with state_lock:
-        if lock_timer is None:
+        if open_timer is not None:
+            open_timer = _cancel(open_timer)
+            log("lid close event; cancelled pending open confirmation")
+        if lock_timer is None and suspend_timer is None:
             lock_timer = threading.Timer(
                 DEBOUNCE_SECONDS, do_lock_and_schedule_suspend
             )
             lock_timer.start()
+            log(f"lid closed; lock armed in {DEBOUNCE_SECONDS:.0f}s")
+
+
+def confirm_lid_opened():
+    global lock_timer, suspend_timer, open_timer
+    with state_lock:
+        open_timer = None
+        had_timer = lock_timer is not None or suspend_timer is not None
+        lock_timer = _cancel(lock_timer)
+        suspend_timer = _cancel(suspend_timer)
+        if had_timer:
+            log("lid open confirmed; cancelled lock/suspend timers")
 
 
 def on_lid_opened():
-    global lock_timer, suspend_timer
+    global lock_timer, open_timer
     with state_lock:
         if lock_timer is not None:
-            lock_timer.cancel()
-            lock_timer = None
-        if suspend_timer is not None:
-            suspend_timer.cancel()
-            suspend_timer = None
+            # Lid opened before the 3 s lock debounce elapsed: this is a
+            # quick accidental bump, not a real close. Cancel the pending
+            # lock immediately (a subsequent close event re-arms it).
+            lock_timer = _cancel(lock_timer)
+            open_timer = _cancel(open_timer)
+            log("lid opened before lock; cancelled lock timer")
+            return
+        if open_timer is None and suspend_timer is not None:
+            # Screen is already locked and suspend is pending. The EC can
+            # emit a brief spurious open/close flap while physically
+            # closed, so wait for the lid to stay open before cancelling.
+            open_timer = threading.Timer(
+                OPEN_DEBOUNCE_SECONDS, confirm_lid_opened
+            )
+            open_timer.start()
+            log(
+                "lid open event; confirming suspend cancel in "
+                f"{OPEN_DEBOUNCE_SECONDS:.0f}s"
+            )
 
 
 def main():
+    device = find_lid_device()
+    log(f"watching {device}")
     proc = subprocess.Popen(
-        ["evtest", LID_DEVICE], stdout=subprocess.PIPE, text=True
+        ["evtest", device], stdout=subprocess.PIPE, text=True
     )
     for line in proc.stdout:
         if "SW_LID" not in line or "value" not in line:
@@ -71,6 +172,7 @@ def main():
             on_lid_closed()
         elif line.rstrip().endswith("value 0"):
             on_lid_opened()
+    log(f"evtest exited rc={proc.wait()}")
 
 
 if __name__ == "__main__":

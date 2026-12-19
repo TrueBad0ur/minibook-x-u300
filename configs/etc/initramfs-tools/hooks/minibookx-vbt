@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in prereqs) exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+copy_file firmware /usr/lib/firmware/i915/chuwi-u300-60.bin \
+  /lib/firmware/i915/chuwi-u300-60.bin || [ "$?" -eq 1 ]
