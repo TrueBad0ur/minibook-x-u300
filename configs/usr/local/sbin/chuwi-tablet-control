@@ -27,7 +27,14 @@ TABLET_MODE_TRIGGER_LOCATIONS=(
 	"/sys/bus/acpi/devices/MDA6655:00/chuwi_ltsm_hack"
 )
 
-DEBOUNCE_FILE=/tmp/.chuwi-tablet-control-last
+# Root (angle-sensor.service) and user (manual chuwi-tablet-toggle) get
+# separate debounce files so a local user never controls a root-written
+# path in /tmp (symlink/file-write risk), and can still run the script.
+if [ "$(id -u)" -eq 0 ]; then
+	DEBOUNCE_FILE=/run/chuwi-tablet-control.last
+else
+	DEBOUNCE_FILE="${XDG_RUNTIME_DIR:-/tmp}/chuwi-tablet-control-last-$(id -u)"
+fi
 DEBOUNCE_SECONDS=2
 
 if [ $# -eq 1 ]; then
@@ -89,5 +96,18 @@ esac
 # lost and X11 auto-repeats it forever (see TODO-BUGS.md #2). Clean up any
 # such stuck key right away.
 /usr/local/sbin/release-stuck-keys || true
+
+# In tablet/tent/stand mode the screen is viewed from the opposite side:
+# rotate display+touch 180° from the normal laptop orientation, restore on
+# LAPTOP/CLOSED.  Runs as root from angle-sensor.service (script finds the
+# active seat0 X session via loginctl + runuser).
+case "$new_state" in
+	TABLET|TENT)
+		/usr/local/sbin/rotate-display tablet || true
+		;;
+	*)
+		/usr/local/sbin/rotate-display laptop || true
+		;;
+esac
 
 exit 0

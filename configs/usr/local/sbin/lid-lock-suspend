@@ -9,31 +9,97 @@ So a bare SW_LID close event is NOT trusted immediately: this only acts
 once the lid has stayed reported-closed for DEBOUNCE_SECONDS straight.
 A quick accidental bump releases before that and is ignored; an actual
 lid close stays closed and triggers lock immediately, then suspend
-SUSPEND_DELAY_SECONDS later (cancelled if the lid stays open for
-OPEN_DEBOUNCE_SECONDS).
+SUSPEND_DELAY_SECONDS later.
 
-The EC lid switch is also not compliant with SW_LID (kernel logs
-"ACPI: button: The lid device is not compliant to SW_LID."): while the
-lid is physically closed it can emit a brief spurious SW_LID open/close
-flap.  An un-debounced open event used to cancel the pending suspend and
-leave the laptop locked but awake indefinitely, so open is debounced too.
+The EC lid switch is also not compliant with SW_LID.  A spurious SW_LID
+open can arrive while the lid is physically closed (observed 2026-12-19
+10:49:03: open event, no matching close, then the lid stayed physically
+shut) — trusting it used to cancel the pending suspend and leave the
+laptop locked but awake for hours.  Open events are therefore confirmed
+against the two accelerometers angle-sensor already uses: when the lid is
+physically closed (or folded 360° into tablet, both panels parallel) the
+chassis-frame gravity vectors are parallel (dot ~ +1), while a laptop
+opened past ~45° has dot < 0.7.  A spurious open event while dot stays
+high is ignored and the pending suspend proceeds.
+
+Also wakes the display after resume: the DSI panel stays DPMS-off after
+suspend until a keypress otherwise.  Subscribes to logind's
+PrepareForSleep(false) and forces DPMS on once the lid is physically open
+(and watches the accelerometers if the lid was still closed at resume,
+since SW_LID open events are not reliable after wake).
 """
 
+import math
+import os
 import re
 import subprocess
 import sys
 import syslog
 import threading
+import time
 
 DEBOUNCE_SECONDS = 3.0
 OPEN_DEBOUNCE_SECONDS = 2.0
 SUSPEND_DELAY_SECONDS = 30.0
+# Chassis-frame accelerometer dot product: ~+1 when the lid is flat/closed
+# or folded 360° into tablet (same orientation as angle-sensor's hinge ~0),
+# ~+0.35 for an open laptop.  Below this threshold the lid is really open.
+PHYS_OPEN_DOT = 0.7
 
 syslog.openlog("lid-lock-suspend", syslog.LOG_PID, syslog.LOG_DAEMON)
 
 
 def log(message):
     syslog.syslog(syslog.LOG_INFO, message)
+
+
+class Accel:
+    def __init__(self, sys_path, matrix):
+        self.sys_path = sys_path
+        self.matrix = matrix
+
+    @classmethod
+    def find(cls, ctx, location):
+        for dev in ctx.list_devices(ACCEL_LOCATION=location):
+            matrix = dev.properties.get(
+                "ACCEL_MOUNT_MATRIX", "1,0,0;0,1,0;0,0,1"
+            )
+            rows = [[int(v) for v in row.split(",")]
+                    for row in matrix.split(";")]
+            return cls(dev.sys_path, rows)
+        raise RuntimeError(f"no accelerometer with ACCEL_LOCATION={location}")
+
+    def read(self):
+        raw = []
+        for axis in "xyz":
+            with open(os.path.join(self.sys_path, f"in_accel_{axis}_raw")) as f:
+                raw.append(int(f.read()))
+        # Same row-vector * mount-matrix transform angle-sensor uses.
+        return tuple(
+            sum(raw[j] * self.matrix[j][i] for j in range(3))
+            for i in range(3)
+        )
+
+
+display_accel = None
+base_accel = None
+
+
+def read_lid_dot():
+    """Dot product of the two normalized chassis-frame gravity vectors."""
+    if display_accel is None or base_accel is None:
+        return None
+    try:
+        a = display_accel.read()
+        b = base_accel.read()
+    except (OSError, ValueError) as e:
+        log(f"accelerometer read failed: {e}")
+        return None
+    na = math.sqrt(sum(v * v for v in a))
+    nb = math.sqrt(sum(v * v for v in b))
+    if na == 0 or nb == 0:
+        return None
+    return sum(x * y for x, y in zip(a, b)) / (na * nb)
 
 
 def find_lid_device():
@@ -59,6 +125,7 @@ state_lock = threading.Lock()
 lock_timer = None
 suspend_timer = None
 open_timer = None
+wake_thread = None
 
 
 def _cancel(timer):
@@ -67,10 +134,46 @@ def _cancel(timer):
     return None
 
 
+def wake_display():
+    """Force the panel out of DPMS off; xset needs this session's X env."""
+    if not os.environ.get("DISPLAY"):
+        log("warning: DISPLAY not set, cannot wake display")
+        return
+    for attempt in range(5):
+        rc = 0
+        for args in (["xset", "s", "reset"],
+                     ["xset", "dpms", "force", "on"]):
+            result = subprocess.run(
+                args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            rc = rc or result.returncode
+        if rc == 0:
+            if attempt:
+                log(f"display woken on attempt {attempt + 1}")
+            return
+        time.sleep(0.4)
+    log("warning: xset dpms force on failed")
+
+
 def do_lock_and_schedule_suspend():
     global lock_timer, suspend_timer
     with state_lock:
         lock_timer = None
+        if open_timer is not None:
+            # A lid-open event is still being checked against the
+            # accelerometers. Wait for that verdict instead of locking
+            # (and possibly suspending) on a lid that is really open.
+            lock_timer = threading.Timer(
+                OPEN_DEBOUNCE_SECONDS, do_lock_and_schedule_suspend
+            )
+            lock_timer.start()
+            log("lock deferred: lid open confirmation pending")
+            return
+    dot = read_lid_dot()
+    if dot is not None and dot < PHYS_OPEN_DOT:
+        log(f"ignoring lid close: lid physically open (dot={dot:.2f})")
+        return
+    with state_lock:
         already_locked = subprocess.run(
             ["pgrep", "-x", "i3lock"],
             stdout=subprocess.DEVNULL,
@@ -78,12 +181,12 @@ def do_lock_and_schedule_suspend():
         ).returncode == 0
         if not already_locked:
             proc = subprocess.Popen(
-                ["i3lock", "-n", "-u", "-i", "/etc/i3/background.png"],
+                ["/usr/local/sbin/screen-lock"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             threading.Thread(target=proc.wait, daemon=True).start()
-            log(f"started i3lock pid={proc.pid}")
+            log(f"started screen lock pid={proc.pid}")
         else:
             log("screen already locked by i3lock; reusing it")
         if suspend_timer is None:
@@ -96,6 +199,10 @@ def do_suspend():
     global suspend_timer
     with state_lock:
         suspend_timer = None
+    dot = read_lid_dot()
+    if dot is not None and dot < PHYS_OPEN_DOT:
+        log(f"not suspending: lid physically open (dot={dot:.2f})")
+        return
     log("suspending now")
     result = subprocess.run(
         ["systemctl", "suspend"], capture_output=True, text=True
@@ -124,59 +231,161 @@ def on_lid_closed():
 
 
 def confirm_lid_opened():
-    global lock_timer, suspend_timer, open_timer
+    global open_timer, lock_timer, suspend_timer
+    dot = read_lid_dot()
+    if dot is not None and dot >= PHYS_OPEN_DOT:
+        with state_lock:
+            open_timer = None
+        log(
+            f"lid open event ignored: lid still physically closed/folded "
+            f"(dot={dot:.2f})"
+        )
+        return
     with state_lock:
         open_timer = None
         had_timer = lock_timer is not None or suspend_timer is not None
         lock_timer = _cancel(lock_timer)
         suspend_timer = _cancel(suspend_timer)
-        if had_timer:
-            log("lid open confirmed; cancelled lock/suspend timers")
+    suffix = f" (dot={dot:.2f})" if dot is not None else ""
+    if had_timer:
+        log(f"lid physically open confirmed; cancelled lock/suspend "
+            f"timers{suffix}")
+    else:
+        log(f"lid physically open; waking display{suffix}")
+    wake_display()
 
 
 def on_lid_opened():
-    global lock_timer, open_timer
+    global open_timer
     with state_lock:
-        if lock_timer is not None:
-            # Lid opened before the 3 s lock debounce elapsed: this is a
-            # quick accidental bump, not a real close. Cancel the pending
-            # lock immediately (a subsequent close event re-arms it).
-            lock_timer = _cancel(lock_timer)
-            open_timer = _cancel(open_timer)
-            log("lid opened before lock; cancelled lock timer")
-            return
-        if open_timer is None and suspend_timer is not None:
-            # Screen is already locked and suspend is pending. The EC can
-            # emit a brief spurious open/close flap while physically
-            # closed, so wait for the lid to stay open before cancelling.
+        if open_timer is None:
             open_timer = threading.Timer(
                 OPEN_DEBOUNCE_SECONDS, confirm_lid_opened
             )
             open_timer.start()
-            log(
-                "lid open event; confirming suspend cancel in "
-                f"{OPEN_DEBOUNCE_SECONDS:.0f}s"
-            )
+            if lock_timer is not None or suspend_timer is not None:
+                log(
+                    f"lid open event; confirming physical open in "
+                    f"{OPEN_DEBOUNCE_SECONDS:.0f}s"
+                )
+
+
+def wake_when_lid_opens():
+    """After resume: wait until the lid is physically open, then wake
+    the panel.  A resume while still closed (power key, timer) must not
+    light the screen inside a shut lid, and SW_LID's open event isn't
+    guaranteed after wake, so poll the accelerometers.
+    """
+    time.sleep(0.8)
+    dot = read_lid_dot()
+    if dot is None:
+        wake_display()
+        return
+    if dot >= PHYS_OPEN_DOT:
+        log(f"resumed with lid still closed (dot={dot:.2f}); waiting for open")
+        while True:
+            time.sleep(0.25)
+            dot = read_lid_dot()
+            if dot is not None and dot < PHYS_OPEN_DOT:
+                break
+    # Xorg resumes its VT in parallel with PrepareForSleep(false); give it
+    # a moment and call xset twice so a late VT resume can't leave DPMS off.
+    time.sleep(0.3)
+    wake_display()
+    log(f"display woken after resume (dot={dot:.2f})")
+    time.sleep(0.7)
+    wake_display()
+
+
+def on_prepare_for_sleep(preparing):
+    global wake_thread
+    if preparing:
+        return
+    log("resume signal from logind")
+    with state_lock:
+        if wake_thread is not None and wake_thread.is_alive():
+            return
+        wake_thread = threading.Thread(target=wake_when_lid_opens, daemon=True)
+        wake_thread.start()
+
+
+dbus_conn = None
+
+
+def start_resume_watcher():
+    global dbus_conn
+    from gi.repository import Gio, GLib
+
+    # Keep a reference: GDBusConnection finalizes (and drops the
+    # subscription) as soon as the Python wrapper is garbage collected.
+    dbus_conn = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    conn = dbus_conn
+
+    def callback(conn, sender, path, iface, signal, params):
+        try:
+            preparing = bool(params.unpack()[0])
+        except Exception:
+            return
+        on_prepare_for_sleep(preparing)
+
+    conn.signal_subscribe(
+        None,
+        "org.freedesktop.login1.Manager",
+        "PrepareForSleep",
+        "/org/freedesktop/login1",
+        None,
+        Gio.DBusSignalFlags.NONE,
+        callback,
+    )
+    return GLib.MainLoop()
+
+
+def start_lid_reader():
+    def run():
+        device = find_lid_device()
+        log(f"watching {device}")
+        proc = subprocess.Popen(
+            ["evtest", device], stdout=subprocess.PIPE, text=True
+        )
+        for line in proc.stdout:
+            if "SW_LID" not in line or "value" not in line:
+                continue
+            if line.rstrip().endswith("value 1"):
+                on_lid_closed()
+            elif line.rstrip().endswith("value 0"):
+                on_lid_opened()
+        log(f"evtest exited rc={proc.wait()}")
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def main():
-    device = find_lid_device()
-    log(f"watching {device}")
-    proc = subprocess.Popen(
-        ["evtest", device], stdout=subprocess.PIPE, text=True
-    )
-    for line in proc.stdout:
-        if "SW_LID" not in line or "value" not in line:
-            continue
-        if line.rstrip().endswith("value 1"):
-            on_lid_closed()
-        elif line.rstrip().endswith("value 0"):
-            on_lid_opened()
-    log(f"evtest exited rc={proc.wait()}")
+    global display_accel, base_accel
+    try:
+        import pyudev
+        ctx = pyudev.Context()
+        display_accel = Accel.find(ctx, "display")
+        base_accel = Accel.find(ctx, "base")
+        log(f"accelerometer lid check ready (current dot="
+            f"{read_lid_dot():.2f})")
+    except Exception as e:
+        display_accel = None
+        base_accel = None
+        log(f"accelerometer lid check unavailable: {e}")
+    start_lid_reader()
+    try:
+        loop = start_resume_watcher()
+    except Exception as e:
+        loop = None
+        log(f"resume watcher unavailable: {e}")
+    try:
+        if loop is not None:
+            loop.run()
+        else:
+            threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        sys.exit(0)
+    main()

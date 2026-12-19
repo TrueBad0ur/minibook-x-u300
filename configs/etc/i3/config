@@ -9,12 +9,20 @@ font pango:monospace 10
 
 exec --no-startup-id dex --autostart --environment i3
 
-exec --no-startup-id xss-lock --transfer-sleep-lock -- xscreensaver-command -lock
+# xss-lock runs the same single-instance i3lock wrapper on idle screensaver
+# and before suspend (--transfer-sleep-lock releases logind's delay lock
+# once the screen is locked). light-locker is disabled via the user-level
+# autostart override (configs/home/.config/autostart/light-locker.desktop):
+# with LightDM it redirects to the greeter on VT8 (login screen, not a lock
+# screen) and switches VTs, which broke locking/resume.
+exec --no-startup-id xss-lock --transfer-sleep-lock -- /usr/local/sbin/screen-lock
 
 # -u: no unlock indicator (don't reveal password-typing progress),
 # -i: background is the same wallpaper as the desktop (PNG only, see
 # background.png next to background.jpg in this same directory).
-bindsym $mod+l exec --no-startup-id "i3lock -n -u -i /etc/i3/background.png"
+# screen-lock uses the exact same i3lock invocation and refuses to start a
+# duplicate instance while the screen is already locked.
+bindsym $mod+l exec --no-startup-id /usr/local/sbin/screen-lock
 
 bindsym Print exec --no-startup-id sh -c 'mkdir -p "$HOME/Pictures" && scrot -s "$HOME/Pictures/%Y-%m-%d-%H%M%S_scrot.png" -e "xclip -selection clipboard -t image/png -i \$f"'
 

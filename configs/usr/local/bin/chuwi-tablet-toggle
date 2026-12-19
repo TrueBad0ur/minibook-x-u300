@@ -1,10 +1,9 @@
 #!/bin/bash
 FLAG=/tmp/chuwi-tablet-mode
-ATTR=/sys/bus/acpi/devices/MDA6655:00/chuwi_ltsm_hack
 if [ -f "$FLAG" ]; then
-  echo 0 > "$ATTR"
+  /usr/local/sbin/chuwi-tablet-control LAPTOP || exit 1
   rm -f "$FLAG"
 else
-  echo 1 > "$ATTR"
+  /usr/local/sbin/chuwi-tablet-control TABLET || exit 1
   touch "$FLAG"
 fi

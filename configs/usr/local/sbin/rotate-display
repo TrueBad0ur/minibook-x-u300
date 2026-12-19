@@ -1,0 +1,47 @@
+#!/bin/bash
+# Rotate the DSI panel + touch matrix 180° for tablet/tent/stand mode.
+# Normal laptop orientation is --rotate right (panel mounted sideways);
+# tablet mode (angle-sensor TABLET, >=200° past flat-open) is --rotate left
+# with the touch matrix composed with a 180° rotation so touch still lands
+# under the finger.
+# Called as root by chuwi-tablet-control (angle-sensor service, no DISPLAY):
+# applies in each active seat0 graphical session via runuser.  Called as a
+# normal user (chuwi-tablet-toggle/desktop): uses the current X env.
+set -u
+
+mode=${1:-}
+case "$mode" in
+    tablet)
+        rot=left
+        matrix="0 -1 1 1 0 0 0 0 1"
+        ;;
+    laptop)
+        rot=right
+        matrix="0 1 0 -1 0 1 0 0 1"
+        ;;
+    *)
+        echo "usage: $0 tablet|laptop" >&2
+        exit 1
+        ;;
+esac
+
+apply() {
+    xrandr --output DSI-1 --rotate "$rot" >/dev/null 2>&1 || true
+    xinput set-prop "NYM 869B-E112" "Coordinate Transformation Matrix" \
+        $matrix >/dev/null 2>&1 || true
+}
+
+if [ "$(id -u)" -eq 0 ] && [ -z "${DISPLAY:-}" ]; then
+    for sid in $(loginctl list-sessions --no-legend 2>/dev/null |
+                 awk '$4 == "seat0" { print $1 }'); do
+        user=$(loginctl show-session "$sid" -p Name --value 2>/dev/null)
+        disp=$(loginctl show-session "$sid" -p Display --value 2>/dev/null)
+        home=$(getent passwd "$user" | cut -d: -f6)
+        [ -n "$user" ] && [ -n "$disp" ] && [ -n "$home" ] || continue
+        runuser -u "$user" -- env DISPLAY="$disp" \
+            XAUTHORITY="$home/.Xauthority" "$0" "$mode" >/dev/null 2>&1 ||
+            true
+    done
+else
+    apply
+fi

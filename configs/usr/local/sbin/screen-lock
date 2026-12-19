@@ -1,0 +1,41 @@
+#!/bin/bash
+# Single-instance i3lock wrapper for xss-lock, mod+l and lid-lock-suspend.
+#
+# light-locker is disabled (see ~/.config/autostart/light-locker.desktop):
+# with LightDM it unlocks via the greeter on VT8 ("SwitchToGreeter"), which
+# shows the login screen instead of a lock screen and switches VTs.  i3lock
+# stays on the session's VT and is the only locker used now.
+#
+# xss-lock --transfer-sleep-lock sets $XSS_SLEEP_LOCK_FD when locking for
+# suspend; the locker is supposed to close that fd once the screen is
+# actually locked, otherwise logind waits InhibitDelayMaxSec (5s) before
+# suspending anyway. When i3lock is already running (lid-lock-suspend locks
+# 30s before suspending), just close the fd and exit.
+
+locker_pid=
+close_sleep_lock_fd() {
+    if [[ -n "${XSS_SLEEP_LOCK_FD:-}" ]]; then
+        exec {XSS_SLEEP_LOCK_FD}<&-
+        XSS_SLEEP_LOCK_FD=
+    fi
+}
+cleanup() {
+    [[ -n "$locker_pid" ]] && kill "$locker_pid" 2>/dev/null
+}
+
+if pgrep -x i3lock >/dev/null 2>&1; then
+    close_sleep_lock_fd
+    exit 0
+fi
+
+if [[ -n "${XSS_SLEEP_LOCK_FD:-}" ]]; then
+    trap cleanup TERM INT
+    # Make sure i3lock does not inherit a copy of the delay-lock fd.
+    i3lock -n -u -i /etc/i3/background.png {XSS_SLEEP_LOCK_FD}<&- &
+    locker_pid=$!
+    sleep 0.5
+    close_sleep_lock_fd
+    wait "$locker_pid"
+else
+    exec i3lock -n -u -i /etc/i3/background.png
+fi

@@ -4,7 +4,7 @@ Description=Chuwi MiniBook rotation daemon
 [Service]
 EnvironmentFile=/etc/sysconfig/angle-sensor
 ExecStart=/usr/local/sbin/angle-sensor --interval $INTERVAL \
-    --threshold $THRESHOLD --hysteresis $HYSTERESIS \
+    --tablet-angle $TABLET_ANGLE --tablet-exit-angle $TABLET_EXIT_ANGLE \
     --tilt-threshold $TILT_THRESHOLD --jerk-threshold $JERK_THRESHOLD \
     --confirm-count $CONFIRM_COUNT \
     $COMMAND

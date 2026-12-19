@@ -1,6 +1,9 @@
 INTERVAL=0.2
-THRESHOLD=45
-HYSTERESIS=20
+# physical opening angle: 0 closed, 180 flat, 360 fully folded.
+# TABLET starts at 200° (past flat-open: stand/tent and 360° tablet),
+# returns to LAPTOP below 185° (so at 180° flat keyboard is usable).
+TABLET_ANGLE=200
+TABLET_EXIT_ANGLE=185
 TILT_THRESHOLD=75
 JERK_THRESHOLD=35
 # require this many consecutive polls (x INTERVAL seconds) to agree before
