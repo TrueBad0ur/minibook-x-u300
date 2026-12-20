@@ -212,3 +212,13 @@ exec --no-startup-id alacritty
 exec --no-startup-id firefox-esr
 exec --no-startup-id /opt/Telegram/Telegram
 exec --no-startup-id sh -c "PATH=/opt/Throne:/usr/sbin:/usr/bin:/sbin:/bin /opt/Throne/Throne -appdata"
+
+# Handy recording overlay: on X11 gtk-layer-shell is unavailable and Handy falls
+# back to a plain 266x50 transparent window titled "Recording". Without this
+# rule i3 tiles it across half the screen; without a compositor its transparent
+# background renders black.
+
+for_window [title="^Recording$"] floating enable, border none
+
+# Compositor for the Handy overlay transparency (i3 has none of its own).
+exec --no-startup-id picom -b
