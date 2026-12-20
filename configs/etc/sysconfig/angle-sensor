@@ -8,7 +8,7 @@ TILT_THRESHOLD=75
 JERK_THRESHOLD=35
 # require this many consecutive polls (x INTERVAL seconds) to agree before
 # actually flipping LAPTOP<->TABLET — filters the overshoot/bounce right
-# after a fold that otherwise flips the EC state twice in ~1s (TODO-BUGS.md #2)
+# after a fold that otherwise flips the EC state twice in ~1s.
 # 0.2s x 4 = ~0.8s total reaction delay, snappier than 0.5s x 3 while still
 # filtering the bounce. CPU cost of the faster polling is negligible (~1-2%
 # of one core, measured with `top -p $(systemctl show -p MainPID --value angle-sensor.service)`).
